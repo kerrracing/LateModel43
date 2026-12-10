@@ -1,29 +1,30 @@
 package LateModel43
-  "Work/Power/Delta-T Correlator for LateModel43 (2026 Snowball Derby / Five Flags)"
+  "Work/Power/Delta-T Correlator for Calabogie Stock Car 43 (Road Course v1.3)"
 
   // ===================================================================
-  //  Engine Torque Curve (Matched 1:1 to AC power.lut - 662 hp SLM)
+  //  Engine Torque Curve (525 hp / 475 whp V8 matched to AC v1.3 power.lut)
+  //  Crank torque = AC wheel torque / eta_drive (0.92) so P_wheel matches AC 1:1
   // ===================================================================
   function engineTorqueLookup
     input  Real rpm;
     output Real torque "N*m";
   protected
-    constant Real rpm_tab[12] = {
-      2000, 3000, 4000, 5000, 5500, 6000,
-      6500, 7000, 7400, 7600, 7800, 7900
+    constant Real rpm_tab[14] = {
+      1000, 1500, 2000, 2500, 3000, 3500, 4000,
+      4500, 5000, 5500, 6000, 6400, 6800, 7200
     };
-    constant Real tau_tab[12] = {
-      210, 360, 475, 565, 605, 635,
-      650, 645, 635, 620, 595, 0
+    constant Real tau_tab[14] = {
+      391, 446, 495, 527, 554, 576, 592,
+      603, 609, 603, 592, 574, 538, 495
     };
   algorithm
     if rpm <= rpm_tab[1] then
       torque := tau_tab[1];
-    elseif rpm >= rpm_tab[12] then
-      torque := tau_tab[12];
+    elseif rpm >= rpm_tab[14] then
+      torque := tau_tab[14];
     else
       torque := tau_tab[1];
-      for j in 1:11 loop
+      for j in 1:13 loop
         if rpm >= rpm_tab[j] and rpm <= rpm_tab[j+1] then
           torque := tau_tab[j] + (tau_tab[j+1] - tau_tab[j]) * (rpm - rpm_tab[j]) / (rpm_tab[j+1] - rpm_tab[j]);
         end if;
@@ -66,25 +67,25 @@ package LateModel43
     Real w_rr         = mo.y[12]; // rad/s
 
     // -----------------------------------------------------------------
-    // 2. VEHICLE PARAMETERS (Synced to car.ini, aero.ini, tyres.ini)
+    // 2. VEHICLE PARAMETERS (Synced to Calabogie v1.3 .ini files)
     // -----------------------------------------------------------------
-    // AC car.ini TOTALMASS (1270 kg = 2800 lb) ALREADY includes driver
-    parameter SI.Mass m_veh       = 1270.0;
-    parameter SI.Mass m_fuel      = 4.0;
+    // AC car.ini TOTALMASS (1430 kg) already includes driver
+    parameter SI.Mass m_veh       = 1430.0;
+    parameter SI.Mass m_fuel      = 30.0;   // ~40 L fuel in car.ini
     SI.Mass m_total = m_veh + m_fuel;
 
-    parameter SI.Density rho_air  = 1.156;
-    parameter Real       Cd       = 0.431;  // Derived from aero.ini + LUTs
-    parameter Real       Cl       = 0.666;  // Recalibrated aero.ini (CL_GAIN=3)
+    parameter SI.Density rho_air  = 1.190;  // 22 C session air density
+    parameter Real       Cd       = 0.456;  // Derived from v1.3 aero.ini + LUTs (CdA = 0.912 m2)
+    parameter Real       Cl       = 0.204;  // Derived from v1.3 aero.ini + LUTs (ClA = 0.408 m2)
     parameter SI.Area    A_front  = 2.0;
 
     parameter SI.Radius  r_wheel     = 0.3315;
-    parameter Real       steer_ratio = 12.0;   // From car.ini STEER_RATIO
-    parameter Real       Crr_0       = 0.015;
-    parameter Real       Crr_v2      = 1.023e-6;
+    parameter Real       steer_ratio = 12.0;   // car.ini STEER_RATIO
+    parameter Real       Crr_0       = 0.015;  // tyres.ini ROLLING_RESISTANCE_0 / 1000
+    parameter Real       Crr_v2      = 1.05e-6;// tyres.ini ROLLING_RESISTANCE_1 / 1000
 
-    parameter Real gear_ratios[4] = {2.66, 1.78, 1.30, 1.00};
-    parameter Real final_drive    = 4.625;  // Set 4.75 when analyzing lunch CSV
+    parameter Real gear_ratios[4] = {2.35, 1.75, 1.30, 1.00};
+    parameter Real final_drive    = 4.00;
     parameter Real eta_drive      = 0.92;
 
     // -----------------------------------------------------------------
@@ -115,7 +116,7 @@ package LateModel43
     SI.Force F_drag     = 0.5 * rho_air * Cd * A_front * v_meas^2;
     SI.Force F_down     = 0.5 * rho_air * Cl * A_front * v_meas^2;
     SI.Force F_roll     = Crr_dyn * (m_total * 9.81 + F_down);
-    SI.Force F_scrub    = (0.505 * m_total * abs(a_lat)) * abs(sin((steer_deg / steer_ratio) * Modelica.Constants.pi / 180.0));
+    SI.Force F_scrub    = (0.515 * m_total * abs(a_lat)) * abs(sin((steer_deg / steer_ratio) * Modelica.Constants.pi / 180.0));
     SI.Force F_brake    = if (brake > 0.01 and a_lon < 0.0) then m_total * (-a_lon) else 0.0;
 
     SI.Force F_net             = F_tractive - F_drag - F_roll - F_scrub - F_brake;
@@ -145,7 +146,7 @@ package LateModel43
     SI.Time dt_brake_total = W_brake / P_wheel_avg;
     SI.Time dt_slip_total  = W_slip  / P_wheel_avg;
 
-    // Sensitivities for kerrracing.com sliders (per +10% Cd, +10 kg mass, +10% Power)
+    // Sensitivities (per +10% Cd, +10 kg mass, +10% Power)
     SI.Time dt_plus10pct_Cd    = 0.10 * dt_aero_total;
     SI.Time dt_plus10kg_mass   = (10.0 / m_total) * (dt_roll_total + dt_scrub_total + dt_brake_total);
     SI.Time dt_plus10pct_power = -0.10 * (W_wheel / P_wheel_avg) * ((W_aero + 0.15 * W_wheel) / max(1.0, W_wheel));
